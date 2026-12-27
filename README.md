@@ -15,6 +15,10 @@ The images are vanilla, without Google apps. Sources are set in [`scripts/versio
 - **Check sources** runs on GitHub's free runners. It checks that the manifests are valid and the Waydroid patches apply. It does not compile.
 - **Build Waydroid ARM64** does the full build and publishes the images as a release. Start it from the Actions tab.
 
+## Your own changes
+
+Put patches in `patches/<android version>/<project path>/`, such as `patches/17/packages/apps/SetupWizard/0001-example.patch`, made with `git format-patch`. They are applied together with Waydroid's patches in file name order. A patch with the same path and name as one of Waydroid's replaces it.
+
 ## Build machine
 
 A full build does not fit GitHub's free runners (4 CPUs, 16 GB of RAM, 14 GB of guaranteed disk, 6 hours per job), so it runs on a self-hosted runner:

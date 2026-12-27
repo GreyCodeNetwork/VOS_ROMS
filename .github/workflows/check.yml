@@ -4,7 +4,7 @@ name: Check sources
 # Waydroid patches still apply. It does not compile anything.
 on:
   push:
-    paths: [".github/workflows/check.yml", "scripts/**"]
+    paths: [".github/workflows/check.yml", "scripts/**", "patches/**"]
   workflow_dispatch:
 
 permissions:
