@@ -1,0 +1,41 @@
+name: Check sources
+
+# Confirms on a free GitHub runner that the source manifests are valid and the
+# Waydroid patches still apply. It does not compile anything.
+on:
+  push:
+    paths: [".github/workflows/check.yml", "scripts/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck -x scripts/*.sh
+
+  patches:
+    name: Android ${{ matrix.android }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        android: [13, 16, 17]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift
+          df -h /
+      - name: Sync patched projects and apply patches
+        run: |
+          mkdir -p "$RUNNER_TEMP/android"
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/android:/android" ubuntu:22.04 \
+            bash -c "/repo/scripts/install-deps.sh && /repo/scripts/sync.sh ${{ matrix.android }} /android/src --check"
+      - name: Disk use
+        if: always()
+        run: df -h /

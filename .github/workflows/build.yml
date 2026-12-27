@@ -1,0 +1,112 @@
+name: Build Waydroid ARM64
+
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Android version
+        type: choice
+        options: ["13", "16", "17", all]
+        default: "13"
+      product:
+        description: arm64 also runs 32-bit apps, arm64_only is for CPUs without 32-bit support
+        type: choice
+        options: [waydroid_arm64, waydroid_arm64_only]
+        default: waydroid_arm64
+      publish:
+        description: Publish the images as a GitHub release
+        type: boolean
+        default: true
+      keep_source:
+        description: Keep the source tree after a successful build (faster next time, about 300 GB each)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# The build machine holds one tree at a time.
+concurrency:
+  group: build
+
+jobs:
+  build:
+    name: Android ${{ matrix.android }}
+    # Full builds need about 400 GB of disk and 64 GB of RAM, so they run on your own
+    # machine. Set the BUILD_RUNNER repository variable to use other runner labels.
+    runs-on: ${{ fromJSON(vars.BUILD_RUNNER || '["self-hosted","linux","x64"]') }}
+    timeout-minutes: 1400
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        android: ${{ fromJSON(inputs.android == 'all' && '["13","16","17"]' || format('["{0}"]', inputs.android)) }}
+    container:
+      image: ubuntu:22.04
+      volumes:
+        - ${{ vars.BUILD_DIR || '/srv/vos-build' }}:/android
+    defaults:
+      run:
+        shell: bash
+    env:
+      SRC: /android/a${{ matrix.android }}
+      PRODUCT: ${{ inputs.product }}
+      CCACHE_DIR: /android/ccache
+    steps:
+      - name: Check the build machine
+        run: |
+          free_gb=$(df --output=avail -BG /android | tail -1 | tr -dc 0-9)
+          ram_gb=$(awk '/MemTotal|SwapTotal/ {s+=$2} END {print int(s/1048576)}' /proc/meminfo)
+          echo "Free disk: ${free_gb} GB, RAM plus swap: ${ram_gb} GB"
+          if [[ ! -d $SRC && $free_gb -lt 300 ]]; then
+            echo "::error::Needs at least 300 GB free in the build directory, found ${free_gb} GB"; exit 1
+          fi
+          if (( ram_gb < 30 )); then
+            echo "::error::Needs at least 32 GB of RAM plus swap, found ${ram_gb} GB"; exit 1
+          elif (( ram_gb < 60 )); then
+            echo "::warning::Google recommends 64 GB of RAM, found ${ram_gb} GB with swap"
+          fi
+      - uses: actions/checkout@v7
+      - name: Install build tools
+        run: scripts/install-deps.sh
+      - name: Sync and patch
+        run: scripts/sync.sh ${{ matrix.android }} "$SRC"
+      - name: Build
+        run: |
+          rm -rf dist
+          scripts/build.sh ${{ matrix.android }} "$SRC" "$PRODUCT" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ matrix.android }}-${{ inputs.product }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Remove the source tree
+        if: ${{ success() && !inputs.keep_source }}
+        run: rm -rf "$SRC"
+
+  publish:
+    needs: build
+    # Publish the versions that built, even if another one failed.
+    if: ${{ !cancelled() && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: images
+      - name: Create releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          for dir in images/*/; do
+            name=$(basename "$dir")
+            gh release create "$name-$(date -u +%Y%m%d)-${{ github.run_number }}" "$dir"* \
+              --target "$GITHUB_SHA" \
+              --title "Waydroid $name $(date -u +%Y-%m-%d)" \
+              --notes "Vanilla LineageOS images for Waydroid on ARM64. See the README for installation."
+          done
