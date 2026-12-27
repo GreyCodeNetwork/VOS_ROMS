@@ -20,7 +20,7 @@ index 02fd111..5bb631b 100644
  -->
  <WizardScript xmlns:wizard="http://schemas.android.com/apk/res/com.google.android.setupwizard"
 -    wizard:firstAction="bluetooth_setup">
-+    wizard:firstAction="welcome">
++    wizard:firstAction="welcome_locale">
  
      <WizardAction
          id="bluetooth_setup"
